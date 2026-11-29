@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { TacticalMap } from './components/TacticalMap';
 import { EditorControls } from './components/EditorControls';
 import { TimelineBar } from './components/TimelineBar';
