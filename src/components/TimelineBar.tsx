@@ -48,8 +48,8 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
                 </span>
               </div>
 
-              <p className="text-[11px] text-slate-300 truncate leading-tight">
-                {step.description || 'Пустая сводка...'}
+              <p className="text-[11px] text-slate-400 truncate leading-tight">
+                {step.description || 'Текст не задан...'}
               </p>
 
               {/* Mini Frontline Bar */}

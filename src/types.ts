@@ -1,8 +1,13 @@
 export type Faction = 'blue' | 'red';
 
-export type EditorTool = 'select' | 'arrow-blue' | 'arrow-red';
+export type EditorTool = 'select' | 'pan' | 'arrow-blue' | 'arrow-red';
 
 export type AppMode = 'editor' | 'play';
+
+export interface FrontlinePoint {
+  x: number; // 0..1600 SVG space
+  y: number; // 0..900 SVG space
+}
 
 export interface General {
   id: string;
@@ -26,10 +31,11 @@ export interface SceneStep {
   id: string;
   date: string;
   description: string;
-  frontlinePercent: number; // 0..100 (Blue control %)
+  frontlinePercent: number; // Calculated 0..100 Blue territory %
+  frontlinePoints: FrontlinePoint[]; // 9 smooth spline control points
   generals: General[];
   arrows: TacticalArrow[];
-  durationSec: number; // Playback duration for this step
+  durationSec: number;
 }
 
 export interface ChronicleProject {

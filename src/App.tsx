@@ -9,13 +9,38 @@ import {
   ChronicleProject,
   EditorTool,
   Faction,
+  FrontlinePoint,
   General,
   SceneStep,
   TacticalArrow
 } from './types';
-import { generateId } from './utils/frontline';
+import {
+  buildPresetFrontlinePoints,
+  computeBurgerControlPercent,
+  generateId
+} from './utils/frontline';
 
-const STORAGE_KEY = 'chronicle_tactical_project_v1';
+const STORAGE_KEY = 'burgers_vs_didi_chronicle_v1';
+
+function normalizeStep(step: Partial<SceneStep>): SceneStep {
+  const fallbackPct =
+    typeof step.frontlinePercent === 'number' ? step.frontlinePercent : 15;
+  const points =
+    Array.isArray(step.frontlinePoints) && step.frontlinePoints.length >= 2
+      ? step.frontlinePoints
+      : buildPresetFrontlinePoints(fallbackPct);
+
+  return {
+    id: step.id || generateId('step'),
+    date: typeof step.date === 'string' ? step.date : '',
+    description: typeof step.description === 'string' ? step.description : '',
+    frontlinePoints: points,
+    frontlinePercent: computeBurgerControlPercent(points),
+    generals: Array.isArray(step.generals) ? step.generals : [],
+    arrows: Array.isArray(step.arrows) ? step.arrows : [],
+    durationSec: typeof step.durationSec === 'number' ? step.durationSec : 4
+  };
+}
 
 function loadInitialSteps(): SceneStep[] {
   try {
@@ -23,10 +48,10 @@ function loadInitialSteps(): SceneStep[] {
     if (!raw) return DEFAULT_STEPS;
     const parsed = JSON.parse(raw) as Partial<ChronicleProject>;
     if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-      return parsed.steps;
+      return parsed.steps.map(normalizeStep);
     }
   } catch {
-    // Fallback to default chronicle if storage is corrupted
+    // Fallback to default clean BurgersVSDidi start
   }
   return DEFAULT_STEPS;
 }
@@ -35,13 +60,15 @@ export function App() {
   const [steps, setSteps] = useState<SceneStep[]>(loadInitialSteps);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
 
-  // Live Draft State in Editor Mode
   const initialStep = steps[0] ?? DEFAULT_STEPS[0];
   const [draftDate, setDraftDate] = useState(initialStep.date);
   const [draftDescription, setDraftDescription] = useState(
     initialStep.description
   );
-  const [draftFrontline, setDraftFrontline] = useState(
+  const [draftPoints, setDraftPoints] = useState<FrontlinePoint[]>(
+    initialStep.frontlinePoints
+  );
+  const [draftFrontlinePercent, setDraftFrontlinePercent] = useState(
     initialStep.frontlinePercent
   );
   const [draftGenerals, setDraftGenerals] = useState<General[]>(
@@ -59,12 +86,12 @@ export function App() {
   const [playIndex, setPlayIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  // Persist project to localStorage automatically
+  // Auto-save to localStorage
   useEffect(() => {
     try {
       const payload: ChronicleProject = {
-        version: 1,
-        title: 'Тактическая Хроника',
+        version: 2,
+        title: 'BurgersVSDidi',
         steps
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -76,7 +103,8 @@ export function App() {
   const loadStepIntoDraft = useCallback((step: SceneStep) => {
     setDraftDate(step.date);
     setDraftDescription(step.description);
-    setDraftFrontline(step.frontlinePercent);
+    setDraftPoints(step.frontlinePoints.map((pt) => ({ ...pt })));
+    setDraftFrontlinePercent(step.frontlinePercent);
     setDraftGenerals(step.generals.map((g) => ({ ...g })));
     setDraftArrows(step.arrows.map((a) => ({ ...a })));
     setDraftDuration(step.durationSec || 4);
@@ -92,13 +120,27 @@ export function App() {
     [steps, loadStepIntoDraft]
   );
 
+  // Direct frontline dragging on the map -> automatically updates real % area
+  const handleChangeFrontlinePoints = useCallback((points: FrontlinePoint[]) => {
+    setDraftPoints(points);
+    setDraftFrontlinePercent(computeBurgerControlPercent(points));
+  }, []);
+
+  // Slider movement -> generates smooth rounded frontline curve matching target %
+  const handleSlideFrontlinePreset = useCallback((percent: number) => {
+    const pts = buildPresetFrontlinePoints(percent);
+    setDraftPoints(pts);
+    setDraftFrontlinePercent(computeBurgerControlPercent(pts));
+  }, []);
+
   // Save current editor canvas as a brand new Scene Step
   const handleSaveNewStep = useCallback(() => {
     const newStep: SceneStep = {
       id: generateId('step'),
       date: draftDate,
       description: draftDescription,
-      frontlinePercent: draftFrontline,
+      frontlinePercent: draftFrontlinePercent,
+      frontlinePoints: draftPoints.map((pt) => ({ ...pt })),
       generals: draftGenerals.map((g) => ({ ...g })),
       arrows: draftArrows.map((a) => ({ ...a })),
       durationSec: draftDuration
@@ -111,13 +153,14 @@ export function App() {
   }, [
     draftDate,
     draftDescription,
-    draftFrontline,
+    draftFrontlinePercent,
+    draftPoints,
     draftGenerals,
     draftArrows,
     draftDuration
   ]);
 
-  // Update the currently selected step
+  // Update currently selected scene
   const handleUpdateCurrentStep = useCallback(() => {
     setSteps((prev) =>
       prev.map((step, idx) =>
@@ -126,7 +169,8 @@ export function App() {
               ...step,
               date: draftDate,
               description: draftDescription,
-              frontlinePercent: draftFrontline,
+              frontlinePercent: draftFrontlinePercent,
+              frontlinePoints: draftPoints.map((pt) => ({ ...pt })),
               generals: draftGenerals.map((g) => ({ ...g })),
               arrows: draftArrows.map((a) => ({ ...a })),
               durationSec: draftDuration
@@ -138,7 +182,8 @@ export function App() {
     activeStepIndex,
     draftDate,
     draftDescription,
-    draftFrontline,
+    draftFrontlinePercent,
+    draftPoints,
     draftGenerals,
     draftArrows,
     draftDuration
@@ -165,8 +210,9 @@ export function App() {
 
   const handleAddGeneral = useCallback(
     (name: string, avatarUrl: string, faction: Faction) => {
-      const spawnX = faction === 'blue' ? 420 : 1180;
-      const spawnY = 300 + Math.round(Math.random() * 300);
+      // Spawn near their respective capital side inside the Burger
+      const spawnX = faction === 'blue' ? 295 : 1150;
+      const spawnY = 390 + Math.round(Math.random() * 140);
       const newGen: General = {
         id: generateId('gen'),
         name,
@@ -196,8 +242,8 @@ export function App() {
   // JSON Export & Import
   const handleExportJson = useCallback(() => {
     const project: ChronicleProject = {
-      version: 1,
-      title: 'Тактическая Хроника',
+      version: 2,
+      title: 'BurgersVSDidi',
       steps
     };
     const blob = new Blob([JSON.stringify(project, null, 2)], {
@@ -206,7 +252,7 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `chronicle-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `burgers-vs-didi-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }, [steps]);
@@ -218,9 +264,10 @@ export function App() {
         try {
           const parsed = JSON.parse(String(reader.result)) as Partial<ChronicleProject>;
           if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-            setSteps(parsed.steps);
+            const normalized = parsed.steps.map(normalizeStep);
+            setSteps(normalized);
             setActiveStepIndex(0);
-            loadStepIntoDraft(parsed.steps[0]);
+            loadStepIntoDraft(normalized[0]);
           }
         } catch {
           alert('Некорректный формат JSON-файла.');
@@ -250,7 +297,6 @@ export function App() {
     setMode('editor');
   }, []);
 
-  // Automatic cinematic progression in Play Mode
   useEffect(() => {
     if (mode !== 'play' || !isPlaying) return;
     if (playIndex >= steps.length - 1) {
@@ -266,7 +312,6 @@ export function App() {
     return () => clearTimeout(timer);
   }, [mode, isPlaying, playIndex, steps]);
 
-  // Keyboard shortcuts in Play Mode (Space = Play/Pause, Esc = Exit, Arrows = Step)
   useEffect(() => {
     if (mode !== 'play') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -292,10 +337,11 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mode, exitPlayMode, playIndex, steps.length]);
 
-  // Active state passed to TacticalMap depending on mode
   const activePlayStep = steps[playIndex] ?? steps[0];
-  const mapFrontline =
-    mode === 'play' ? activePlayStep.frontlinePercent : draftFrontline;
+  const mapFrontlinePercent =
+    mode === 'play' ? activePlayStep.frontlinePercent : draftFrontlinePercent;
+  const mapFrontlinePoints =
+    mode === 'play' ? activePlayStep.frontlinePoints : draftPoints;
   const mapGenerals =
     mode === 'play' ? activePlayStep.generals : draftGenerals;
   const mapArrows = mode === 'play' ? activePlayStep.arrows : draftArrows;
@@ -310,14 +356,14 @@ export function App() {
         <EditorControls
           date={draftDate}
           description={draftDescription}
-          frontlinePercent={draftFrontline}
+          frontlinePercent={draftFrontlinePercent}
           durationSec={draftDuration}
           activeTool={activeTool}
           activeStepIndex={activeStepIndex}
           totalSteps={steps.length}
           onChangeDate={setDraftDate}
           onChangeDescription={setDraftDescription}
-          onChangeFrontline={setDraftFrontline}
+          onSlideFrontlinePreset={handleSlideFrontlinePreset}
           onChangeDuration={setDraftDuration}
           onChangeTool={setActiveTool}
           onAddGeneral={handleAddGeneral}
@@ -330,15 +376,17 @@ export function App() {
         />
       )}
 
-      {/* Main Tactical Map Stage */}
+      {/* Main 16:9 Burger Tactical Map Stage */}
       <main className="relative flex-1 min-h-0">
         <TacticalMap
           mode={mode}
           activeTool={activeTool}
-          frontlinePercent={mapFrontline}
+          frontlinePercent={mapFrontlinePercent}
+          frontlinePoints={mapFrontlinePoints}
           generals={mapGenerals}
           arrows={mapArrows}
           transitionDuration={mapTransitionDuration}
+          onChangeFrontlinePoints={handleChangeFrontlinePoints}
           onMoveGeneral={handleMoveGeneral}
           onDeleteGeneral={handleDeleteGeneral}
           onAddArrow={handleAddArrow}
